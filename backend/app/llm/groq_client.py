@@ -1,4 +1,6 @@
+
 import asyncio
+import logging
 import os
 import time
 from collections import deque
@@ -10,24 +12,33 @@ from pydantic import PrivateAttr
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
+TPM_LIMIT = int(os.getenv("GROQ_TPM_LIMIT", "8000"))
+TPM_SAFETY_MARGIN = int(os.getenv("GROQ_TPM_SAFETY_MARGIN", "1000"))
+TPD_LIMIT = int(os.getenv("GROQ_TPD_LIMIT", "0"))
+
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+DEFAULT_MAX_TOKENS = int(os.getenv("GROQ_MAX_TOKENS", "1200"))
+
 
 class GroqRateLimiter:
     def __init__(
         self,
-        tpm_limit: int = 8000,
-        safety_margin: int = 1000,
-        tpd_limit: int = 0
+        tpm_limit: int = TPM_LIMIT,
+        safety_margin: int = TPM_SAFETY_MARGIN,
+        tpd_limit: int = TPD_LIMIT,
     ):
-        self.tpm_limit = tpm_limit
         self.max_budget = tpm_limit - safety_margin
-        self.requests = deque()
-        self.lock = asyncio.Lock()
 
-        # Optional tokens-per-day tracking (Groq's free tier allows
-        # 200,000 for gpt-oss-120b). Estimates only; 0 disables it.
+        if self.max_budget <= 0:
+            raise ValueError("TPM limit must be greater than safety margin.")
+
         self.tpd_limit = tpd_limit
+        self.requests = deque()
         self.daily_requests = deque()
-        self._daily_warned = False
+        self.lock = asyncio.Lock()
+        self.daily_warned = False
 
     def record_daily_usage(self, token_estimate: int):
         if not self.tpd_limit:
@@ -37,23 +48,25 @@ class GroqRateLimiter:
 
         while (
             self.daily_requests
-            and now - self.daily_requests[0][0] >= 86_400
+            and now - self.daily_requests[0][0] >= 86400
         ):
             self.daily_requests.popleft()
 
         self.daily_requests.append((now, token_estimate))
 
-        used = sum(tokens for _, tokens in self.daily_requests)
+        used_tokens = sum(
+            tokens for _, tokens in self.daily_requests
+        )
 
-        if used >= self.tpd_limit * 0.8 and not self._daily_warned:
-            self._daily_warned = True
-            print(
-                f"[Groq Rate Limiter] WARNING: about {used:,} of "
-                f"{self.tpd_limit:,} daily tokens used (estimate). "
-                "Further calls may fail with a daily-limit 429."
+        if used_tokens >= self.tpd_limit * 0.8 and not self.daily_warned:
+            self.daily_warned = True
+            logger.warning(
+                "Estimated daily Groq usage: %s / %s tokens",
+                f"{used_tokens:,}",
+                f"{self.tpd_limit:,}",
             )
-        elif used < self.tpd_limit * 0.8:
-            self._daily_warned = False
+        elif used_tokens < self.tpd_limit * 0.8:
+            self.daily_warned = False
 
     async def acquire(self, token_estimate: int):
         if token_estimate > self.max_budget:
@@ -65,11 +78,11 @@ class GroqRateLimiter:
 
         async with self.lock:
             while True:
-                curr_time = time.monotonic()
+                now = time.monotonic()
 
                 while (
                     self.requests
-                    and curr_time - self.requests[0][0] >= 60
+                    and now - self.requests[0][0] >= 60
                 ):
                     self.requests.popleft()
 
@@ -77,26 +90,21 @@ class GroqRateLimiter:
                     tokens for _, tokens in self.requests
                 )
 
-                available_tokens = self.max_budget - used_tokens
-
-                if token_estimate <= available_tokens:
-                    self.requests.append(
-                        (curr_time, token_estimate)
-                    )
+                if used_tokens + token_estimate <= self.max_budget:
+                    self.requests.append((now, token_estimate))
                     self.record_daily_usage(token_estimate)
                     return
 
                 oldest_time = self.requests[0][0]
-                wait_time = max(
-                    0.1,
-                    60 - (curr_time - oldest_time)
-                )
+                wait_time = max(0.1, 60 - (now - oldest_time))
 
-                print(
-                    f"[Groq Rate Limiter] Waiting {wait_time:.1f}s "
-                    f"| Used: {used_tokens} "
-                    f"| Requested: {token_estimate} "
-                    f"| Budget: {self.max_budget}"
+                logger.info(
+                    "Groq rate limit: waiting %.1fs | Used: %s | "
+                    "Requested: %s | Budget: %s",
+                    wait_time,
+                    used_tokens,
+                    token_estimate,
+                    self.max_budget,
                 )
 
                 await asyncio.sleep(wait_time)
@@ -109,30 +117,27 @@ class SharedGroqClient(ChatGroq):
     _max_retry_wait: float = PrivateAttr()
 
     def __init__(self, limiter: GroqRateLimiter, **kwargs):
-        output_tokens = kwargs.get("max_tokens")
-        if output_tokens is None:
-            output_tokens = int(os.getenv("GROQ_MAX_TOKENS", "1200"))
+        output_tokens = int(
+            kwargs.get("max_tokens") or DEFAULT_MAX_TOKENS
+        )
 
-        kwargs["max_tokens"] = int(output_tokens)
+        kwargs["max_tokens"] = output_tokens
 
         super().__init__(**kwargs)
 
         self._rate_limiter = limiter
-        self._reserved_output_tokens = int(output_tokens)
-        self._max_retries = int(
-            os.getenv("GROQ_MAX_RETRIES", "4")
-        )
+        self._reserved_output_tokens = output_tokens
+        self._max_retries = int(os.getenv("GROQ_MAX_RETRIES", "4"))
         self._max_retry_wait = float(
             os.getenv("GROQ_MAX_RETRY_WAIT", "120")
         )
 
     def estimate_tokens(self, input_data) -> int:
-        input_chars = len(str(input_data))
-        input_tokens = max(1, input_chars // 4)
-
+        input_tokens = max(1, len(str(input_data)) // 4)
         return input_tokens + self._reserved_output_tokens
 
-    def get_retry_delay(self, error, attempt: int) -> float:
+    @staticmethod
+    def get_retry_delay(error, attempt: int) -> float:
         response = getattr(error, "response", None)
         headers = getattr(response, "headers", {}) or {}
 
@@ -148,7 +153,6 @@ class SharedGroqClient(ChatGroq):
 
     async def ainvoke(self, input, config=None, **kwargs):
         token_estimate = self.estimate_tokens(input)
-
         await self._rate_limiter.acquire(token_estimate)
 
         for attempt in range(self._max_retries + 1):
@@ -156,7 +160,7 @@ class SharedGroqClient(ChatGroq):
                 return await super().ainvoke(
                     input,
                     config=config,
-                    **kwargs
+                    **kwargs,
                 )
 
             except RateLimitError as error:
@@ -165,56 +169,51 @@ class SharedGroqClient(ChatGroq):
 
                 wait_time = self.get_retry_delay(error, attempt)
 
-                # A short retry-after is a per-minute limit: wait it out.
-                # A long one (minutes to hours) means the daily token
-                # limit is used up. Sleeping that long would just hang
-                # the run, so fail with a clear message instead.
                 if wait_time > self._max_retry_wait:
                     raise RuntimeError(
-                        f"Groq asked to wait {wait_time:.0f}s before the "
-                        "next request, which usually means the daily token "
-                        "limit is exhausted. Try again later, use a model "
-                        "or key with a higher limit, or lower "
-                        "GROQ_TPM_LIMIT / prompt sizes."
+                        f"Groq requested a {wait_time:.0f}s wait. "
+                        "This may indicate an exhausted daily quota. "
+                        "Try again later or use a model/key with a higher limit."
                     ) from error
 
-                print(
-                    f"[Groq 429] Retrying in {wait_time:.1f}s "
-                    f"({attempt + 1}/{self._max_retries})"
+                logger.warning(
+                    "Groq rate limit (429). Retrying in %.1fs (%s/%s)",
+                    wait_time,
+                    attempt + 1,
+                    self._max_retries,
                 )
 
                 await asyncio.sleep(wait_time)
 
 
-_tpm_limit = int(os.getenv("GROQ_TPM_LIMIT", "8000"))
-_safety_margin = int(os.getenv("GROQ_TPM_SAFETY_MARGIN", "1000"))
-
-_tpd_limit = int(os.getenv("GROQ_TPD_LIMIT", "200000"))
-
-_shared_limiter = GroqRateLimiter(
-    tpm_limit=_tpm_limit,
-    safety_margin=_safety_margin,
-    tpd_limit=_tpd_limit
-)
-
+_shared_limiter = GroqRateLimiter()
 _shared_clients = {}
 
 
-def get_groq_llm(max_tokens: int | None = None):
-    if max_tokens is None:
-        max_tokens = int(os.getenv("GROQ_MAX_TOKENS", "1200"))
-
+def get_groq_llm(
+    max_tokens: int | None = None,
+    model_env: str = "GROQ_MODEL",
+):
+    max_tokens = max_tokens or DEFAULT_MAX_TOKENS
     max_tokens = int(max_tokens)
 
     if max_tokens <= 0:
         raise ValueError("max_tokens must be greater than zero.")
 
-    if max_tokens not in _shared_clients:
-        _shared_clients[max_tokens] = SharedGroqClient(
+    model = (
+        os.getenv(model_env)
+        or os.getenv("GROQ_MODEL")
+        or DEFAULT_MODEL
+    )
+
+    client_key = (model, max_tokens)
+
+    if client_key not in _shared_clients:
+        _shared_clients[client_key] = SharedGroqClient(
             limiter=_shared_limiter,
-            model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+            model=model,
             temperature=0,
-            max_tokens=max_tokens
+            max_tokens=max_tokens,
         )
 
-    return _shared_clients[max_tokens]
+    return _shared_clients[client_key]

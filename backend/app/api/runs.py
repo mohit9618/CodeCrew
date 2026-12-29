@@ -4,6 +4,7 @@ import traceback
 from uuid import uuid4
 
 from fastapi import APIRouter, Request, HTTPException
+from fastapi.responses import PlainTextResponse
 
 from backend.app.schemas.requests import RunRequest, ApprovalRequest
 
@@ -11,7 +12,8 @@ from backend.app.services.run_service import (
     run_workflow,
     get_workflow_state,
     get_workflow_history,
-    resume_workflow
+    resume_workflow,
+    is_waiting_for_approval
 )
 
 from backend.app.repository.repository_service import (
@@ -144,6 +146,23 @@ async def get_run_status(
         )
 
 
+@router.get("/{run_id}/diff", response_class=PlainTextResponse)
+async def get_run_diff(
+    run_id: str,
+    request: Request
+):
+    """The changes as a patch that can be applied with `git apply`."""
+    result = await get_workflow_state(
+        request.app.state.workflow,
+        run_id
+    )
+
+    if result is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    return result["values"].get("diff", "")
+
+
 @router.get("/{run_id}/history")
 async def get_run_history(
     run_id: str,
@@ -181,6 +200,20 @@ async def resume_run(
     data: ApprovalRequest,
     request: Request
 ):
+    waiting = await is_waiting_for_approval(
+        request.app.state.workflow,
+        run_id
+    )
+
+    if waiting is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    if not waiting:
+        raise HTTPException(
+            status_code=409,
+            detail="This run is not waiting for approval."
+        )
+
     try:
         result = await resume_workflow(
             request.app.state.workflow,

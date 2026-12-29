@@ -4,11 +4,9 @@ import asyncio
 from backend.app.agents.intake import IntakeAgent
 from backend.app.agents.project_manager import ProjectManagerAgent
 from backend.app.agents.architect import ArchitectAgent
-from backend.app.agents.developer import DeveloperAgent
 from backend.app.agents.tester import TesterAgent
 from backend.app.agents.reviewer import ReviewerAgent
 
-from backend.app.mcp.clients.filesystem import FilesystemClient
 from sandbox.execution import run_tests
 
 
@@ -66,64 +64,6 @@ async def architect_node(state: dict) -> dict:
 
 
 
-async def developer_node(state: dict) -> dict:
-    developer = DeveloperAgent()
-
-    attempt = state.get("retry_count", 0) + 1
-    task = state["request"]
-
-    if state.get("last_error"):
-        task += f"""
-
-        PREVIOUS TEST FAILURE:
-        {state['last_error']}
-
-        Fix the implementation based on the failure.
-        Preserve existing functionality and tests.
-        """
-
-    output = await developer.generate_changes(
-        task=task,
-        repo_tree=state["repo_tree"],
-        file_contents=state["file_contents"]
-    )
-
-    if output.questions:
-        return {
-            "retry_count": attempt,
-            "status": "needs_clarification",
-            "last_error": "\n".join(output.questions)
-        }
-
-    if not output.changes:
-        return {
-            "retry_count": attempt,
-            "status": "no_changes",
-            "last_error": "Developer generated no changes."
-        }
-
-    filesystem = FilesystemClient(
-        workspace=state["workspace"]
-    )
-
-    await filesystem.connect()
-
-    try:
-        applied_files = await developer.apply_changes(
-            output,
-            filesystem
-        )
-    finally:
-        await filesystem.disconnect()
-
-    return {
-        "retry_count": attempt,
-        "implementation_summary": output.summary,
-        "applied_files": applied_files,
-        "status": "testing"
-    }
-
-
 async def tester_node(state: dict) -> dict:
     tester = TesterAgent()
 
@@ -143,14 +83,11 @@ async def tester_node(state: dict) -> dict:
         exit_code=execution["exit_code"]
     )
 
-    # pytest's exit code is the source of truth. The LLM analysis is only
-    # a summary: if it fails to parse or is cut short it reports
-    # "needs_attention", and requiring "passed" from it made a green test
-    # run count as a failure and sent the workflow around the retry loop.
+    # pytest's exit code alone decides. The Tester Agent only explains
+    # the result, because a model can misread or invent failures.
     passed = (
         execution["exit_code"] == 0
         and not execution["timed_out"]
-        and analysis.failed_count == 0
     )
 
     print(

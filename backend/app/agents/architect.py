@@ -19,9 +19,6 @@ class DevelopmentTask(BaseModel):
         "security", "devops", "infrastructure", "testing", "performance",
         "documentation", "mobile", "ai_ml", "other"
     ]
-    assigned_developer: Literal[
-        "frontend_developer", "backend_developer", "database_developer"
-    ]
     files_to_modify: list[str] = Field(default_factory=list)
     files_to_read: list[str] = Field(default_factory=list)
     dependencies: list[str] = Field(default_factory=list)
@@ -109,7 +106,7 @@ YOUR RESPONSIBILITIES:
 1. Understand the repository architecture, languages, frameworks and technologies.
 2. Identify required architectural changes and relevant files.
 3. Divide implementation into independent tasks.
-4. Assign tasks to specialized developers.
+4. Describe each task so that one developer can implement it.
 5. Define dependencies, execution batches and integration considerations.
 6. Identify actual architectural risks.
 7. Use repository analysis as context, but verify claims against supplied files.
@@ -123,27 +120,16 @@ REVISION HANDLING:
 - Do not remove or unnecessarily rewrite existing functionality.
 - If feedback is already satisfied, return no tasks and explain why.
 
-AVAILABLE DEVELOPERS:
-- frontend_developer: frontend UI, pages, components, styling, client-side
-  state, routing and frontend integration.
-- backend_developer: backend logic, APIs, authentication, services,
-  server-side integrations, backend tests and configuration.
-- database_developer: schemas, tables, relationships, migrations, indexes
-  and database queries.
-
-DEVELOPER ASSIGNMENT:
-- Every task has exactly one assigned developer.
-- Use only the three developer identifiers above.
-- Frontend tasks go to frontend_developer.
-- Backend and API tasks go to backend_developer.
-- Database tasks go to database_developer.
-- Assign other domains according to their primary implementation work.
-- Do not create artificial tasks to involve every developer.
+DEVELOPER:
+- One developer implements every task (frontend, backend and database).
+- Use as few tasks as possible. A small request is usually one task.
+- A task and its tests belong together.
 
 TASK DECOMPOSITION:
 - Every task must have a clear, specific and independently understandable
   responsibility.
 - Identify files to read and files to modify.
+- List every existing file that must change in files_to_modify.
 - Do not claim an existing path exists unless repository evidence confirms it.
 - For a required new file, propose a sensible path consistent with the
   observed repository structure and describe it as a new file.
@@ -202,10 +188,6 @@ EXECUTION BATCHES:
 - Group independent tasks into the same batch.
 - Tasks in later batches must wait for dependencies.
 - Every task must appear exactly once.
-- Do not put dependent tasks in the same batch.
-- Different developers may run in parallel only when dependencies and
-  file ownership allow it.
-- Avoid concurrent modifications to the same file.
 - Every dependency must reference a valid task ID.
 - Do not create circular dependencies.
 - Return an empty list when there are no implementation tasks.
@@ -217,7 +199,7 @@ technology_stack, tasks, execution_batches, integration_considerations,
 architectural_risks.
 
 Every task MUST contain:
-task_id, title, description, domain, assigned_developer,
+task_id, title, description, domain,
 files_to_modify, files_to_read, dependencies, acceptance_criteria.
 
 STRICT JSON TYPE REQUIREMENTS:

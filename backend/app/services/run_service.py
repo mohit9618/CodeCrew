@@ -53,6 +53,21 @@ async def resume_workflow(
 
     return result
 
+async def is_waiting_for_approval(
+    workflow: CompiledStateGraph,
+    run_id: str
+) -> bool | None:
+    """None if the run does not exist."""
+    state = await workflow.aget_state(
+        {"configurable": {"thread_id": run_id}}
+    )
+
+    if not state.values:
+        return None
+
+    return "human_approval" in state.next
+
+
 async def get_workflow_state(
     workflow: CompiledStateGraph,
     run_id: str

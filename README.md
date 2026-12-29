@@ -8,16 +8,16 @@ a human to approve it.
 ## How it works
 
 ```
-intake -> project manager -> architect -> developers -> tester -> reviewer -> human approval
+intake -> project manager -> architect -> developer -> tester -> reviewer -> human approval
                                   ^             ^          |                        |
                                   |             +- retry --+ (up to max_attempts)   |
                                   +------------- changes requested ----------------+
 ```
 
 - **Intake / Project manager / Architect** turn the request into a spec and a
-  list of tasks, each assigned to a backend, database or frontend developer.
-- **Developers** (`backend/app/graph/developer_subgraph.py`) edit files in a
-  cloned workspace through the MCP filesystem server.
+  short list of tasks.
+- **Developer** (`backend/app/graph/developer_node.py`) edits files in a
+  cloned workspace, one task at a time, through the MCP filesystem server.
 - **Tester** runs `pytest` inside a locked-down Docker container
   (`sandbox/`). pytest's exit code decides pass/fail. On failure the output is
   fed back to the developers, up to `max_attempts` (3) times.
@@ -64,6 +64,7 @@ uvicorn backend.app.main:app --reload
 | `POST` | `/runs/` | Start a run: `{"repo_url": "https://github.com/owner/repo", "request": "..."}` |
 | `GET` | `/runs/{run_id}` | Current state and next node |
 | `GET` | `/runs/{run_id}/history` | Checkpoint history |
+| `GET` | `/runs/{run_id}/diff` | The changes as a patch (`git apply`) |
 | `POST` | `/runs/{run_id}/resume` | Answer the approval step: `{"decision": "approve" \| "request_changes" \| "reject", "feedback": "..."}` |
 
 ## Groq settings
@@ -98,9 +99,9 @@ them directly with `python backend/tests/<file>.py`.
 
 ## Known limitations
 
-- The sandbox has no network and only `pytest` installed, so a target
-  repository whose tests need third-party packages (or that has no `tests/`
-  folder) will fail the test step. Extend `sandbox/Dockerfile` for the stacks
-  you need.
-- Large files do not fit the free-tier prompt budget: file contents are cut to
-  6,000 characters per developer call.
+- Best for small Python repositories with tests. The sandbox has no network
+  and only `pytest` installed, so tests that need third-party packages fail.
+  Extend `sandbox/Dockerfile` for the stacks you need.
+- The files changed by one task must fit in 6,000 characters together. Larger
+  files are refused rather than rewritten from a partial copy.
+- CodeCrew does not push or open pull requests. Apply the diff yourself.

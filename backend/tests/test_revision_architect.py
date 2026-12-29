@@ -14,7 +14,6 @@ class MockArchitecture:
                     "title": "Fix factorial validation",
                     "description": "Reject boolean values.",
                     "domain": "backend",
-                    "assigned_developer": "backend_developer",
                     "files_to_modify": ["calculator.py"],
                     "files_to_read": [],
                     "dependencies": [],

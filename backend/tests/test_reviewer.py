@@ -17,13 +17,11 @@ async def main():
         tasks=[
             {
                 "task_id": "T1",
-                "title": "Implement cube",
-                "assigned_developer": "backend_developer"
+                "title": "Implement cube"
             },
             {
                 "task_id": "T2",
-                "title": "Add cube tests",
-                "assigned_developer": "backend_developer"
+                "title": "Add cube tests"
             }
         ],
         implementation_summary="Implemented cube(a) and added three tests.",

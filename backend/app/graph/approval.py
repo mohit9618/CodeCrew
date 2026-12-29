@@ -8,7 +8,8 @@ def human_approval_node(state: dict) -> dict:
         "review_report": state.get("review_report", {}),
         "implementation_summary": state.get("implementation_summary", ""),
         "applied_files": state.get("applied_files", []),
-        "test_report": state.get("test_report", {})
+        "test_report": state.get("test_report", {}),
+        "diff": state.get("diff", "")
     }
 
     decision = interrupt(approval_request)

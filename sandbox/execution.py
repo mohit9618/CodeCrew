@@ -1,5 +1,6 @@
 
 import subprocess
+from pathlib import Path
 
 from .sandbox_config import (
     SANDBOX_IMAGE,
@@ -20,7 +21,11 @@ def _as_text(value) -> str:
     return value
 
 
-def run_tests(workspace: str, test_path: str = "tests"):
+def run_tests(workspace: str, test_path: str | None = None):
+    # Use tests/ when it exists, otherwise let pytest search the whole repo.
+    if test_path is None:
+        test_path = "tests" if (Path(workspace) / "tests").is_dir() else "."
+
     command = [
         "docker", "run",
         "--rm",

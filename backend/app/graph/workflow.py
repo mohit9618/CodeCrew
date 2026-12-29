@@ -8,7 +8,7 @@ from backend.app.graph.nodes import (
     tester_node,
     reviewer_node
 )
-from backend.app.graph.developer_subgraph import developer_subgraph
+from backend.app.graph.developer_node import developer_node
 from backend.app.graph.approval import human_approval_node
 
 from backend.app.graph.routing import (
@@ -23,7 +23,7 @@ graph = StateGraph(CodeCrewState)
 graph.add_node("intake", intake_node)
 graph.add_node("project_manager", project_manager_node)
 graph.add_node("architect", architect_node)
-graph.add_node("developer", developer_subgraph)
+graph.add_node("developer", developer_node)
 graph.add_node("tester", tester_node)
 graph.add_node("reviewer", reviewer_node)
 graph.add_node("human_approval", human_approval_node)

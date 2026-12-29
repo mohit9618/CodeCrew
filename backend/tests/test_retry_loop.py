@@ -11,10 +11,10 @@ from langgraph.types import Command
 
 from backend.app.graph import nodes
 from backend.app.graph.approval import human_approval_node
-from backend.app.graph.developer_subgraph import (
+from backend.app.graph.developer_node import (
     MAX_LAST_ERROR_CHARS,
     build_task_text,
-    finalize_development_node,
+    developer_node,
 )
 from backend.app.graph.routing import route_after_testing
 from backend.app.graph.state import CodeCrewState
@@ -25,10 +25,7 @@ def build_outer_graph(tester_result, calls):
 
     def developer(state):
         calls.append("developer")
-        # Real finalize logic: this is where retry_count must go up.
-        return finalize_development_node(
-            {**state, "stage_summary": ["did work"], "applied_files": []}
-        )
+        return {"retry_count": state.get("retry_count", 0) + 1}
 
     def tester(state):
         return tester_result
@@ -79,11 +76,13 @@ def test_passing_tests_go_to_reviewer_once():
     assert result["review_status"] == "approved"
 
 
-def test_finalize_counts_each_attempt():
-    state = {"retry_count": 1, "stage_summary": ["a"], "applied_files": []}
+async def test_developer_counts_each_attempt(tmp_path):
+    # With no tasks nothing is edited, but the attempt still counts.
+    state = {"retry_count": 1, "workspace": str(tmp_path), "tasks": []}
 
-    assert finalize_development_node(state)["retry_count"] == 2
-    assert finalize_development_node({})["retry_count"] == 1
+    result = await developer_node(state)
+
+    assert result["retry_count"] == 2
 
 
 def test_developer_sees_previous_failure_on_retry():
@@ -143,7 +142,8 @@ def make_tester_state():
         (0, False, "passed", 0, "passed"),
         (1, False, "passed", 0, "failed"),
         (0, True, "passed", 0, "failed"),
-        (0, False, "passed", 2, "failed"),
+        # The model cannot veto a green run.
+        (0, False, "passed", 2, "passed"),
     ]
 )
 async def test_tester_node_trusts_pytest_exit_code(
