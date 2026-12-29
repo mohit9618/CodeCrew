@@ -93,10 +93,6 @@ pytest                    # unit tests, no external services needed
 pytest -m integration     # needs network, Groq, PostgreSQL and Docker
 ```
 
-Several files in `backend/tests/` (`run_*.py`, `test_architect.py`,
-`test_full_workflow.py`, ...) are manual scripts that call real services; run
-them directly with `python backend/tests/<file>.py`.
-
 ## Known limitations
 
 - Best for small Python repositories with tests. The sandbox has no network

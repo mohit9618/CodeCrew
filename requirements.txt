@@ -3,7 +3,6 @@ langgraph
 langchain
 langchain-groq
 groq
-fastmcp
 mcp
 python-dotenv
 pydantic
