@@ -359,7 +359,7 @@ Do not add extra fields.
 - Do not implement the user's request.
 - Your task is repository analysis only.
 
-Return the structured repository analysis.
+Return the structured repository analysis as one JSON object.
 """
 
         analysis = await self.structured_llm.ainvoke(prompt)
