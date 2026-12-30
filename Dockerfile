@@ -5,7 +5,7 @@ FROM python:3.12-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git nodejs npm \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g @modelcontextprotocol/server-filesystem
+    && npm install -g @modelcontextprotocol/server-filesystem@2026.1.14
 
 WORKDIR /app
 
