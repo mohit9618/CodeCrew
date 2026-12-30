@@ -37,7 +37,7 @@ async function api(path, body) {
       ? detail.map((item) => item.msg).join(", ")
       : detail;
     const error = new Error(
-      message || "Cannot reach the backend. Is uvicorn running on port 8000?"
+      message || "Cannot reach the backend. If it was asleep, wait a minute and try again."
     );
     error.status = response.status;
     throw error;

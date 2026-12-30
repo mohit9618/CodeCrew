@@ -4,6 +4,7 @@ from contextlib import AsyncExitStack
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+import shutil
 
 
 class FilesystemClient:
@@ -21,9 +22,12 @@ class FilesystemClient:
 
         # On Windows npx is a .cmd shim and must be started through cmd.
         if sys.platform == "win32":
-            command, args = "cmd", ["/c", *npx_args]
+                    command, args = "cmd", ["/c", *npx_args]
+        elif shutil.which("mcp-server-filesystem"):
+                    # Already installed (the hosted image), so skip the npx download.
+                    command, args = "mcp-server-filesystem", [workspace]
         else:
-            command, args = npx_args[0], npx_args[1:]
+                    command, args = npx_args[0], npx_args[1:]
 
         self.server_params = StdioServerParameters(
             command=command,

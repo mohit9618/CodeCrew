@@ -5,9 +5,10 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 import subprocess
+import os
 
 
-WORKSPACE_ROOT = Path("workspace").resolve()
+WORKSPACE_ROOT = Path(os.getenv("WORKSPACE_ROOT", "workspace")).resolve()
 CLONE_TIMEOUT = 180
 
 
@@ -45,6 +46,19 @@ def validate_github_url(repo_url: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
         raise RepositoryError("Invalid repository name.")
 
+        # Optional: ALLOWED_OWNERS="name1,name2" limits whose repos can be run.
+    allowed = [
+        name.strip().lower()
+        for name in os.getenv("ALLOWED_OWNERS", "").split(",")
+        if name.strip()
+    ]
+
+    if allowed and owner.lower() not in allowed:
+        raise RepositoryError(
+            f"This demo only runs repositories owned by: {', '.join(allowed)}"
+        )
+
+    
     return f"https://github.com/{owner}/{repo}.git"
 
 

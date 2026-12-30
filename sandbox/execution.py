@@ -1,5 +1,6 @@
-
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 from .sandbox_config import (
@@ -26,6 +27,19 @@ def run_tests(workspace: str, test_path: str | None = None):
     if test_path is None:
         test_path = "tests" if (Path(workspace) / "tests").is_dir() else "."
 
+    pytest_args = [
+        "-m", "pytest",
+        "-p", "no:cacheprovider",
+        "--import-mode=prepend",
+        test_path,
+        "-v"
+    ]
+
+    # SANDBOX_MODE=local is for hosts where Docker cannot be started (Render).
+    # Tests then run inside the backend's own container, with no isolation
+    # from the network. Docker stays the default.
+    local = os.getenv("SANDBOX_MODE", "docker") == "local"
+
     command = [
         "docker", "run",
         "--rm",
@@ -41,19 +55,30 @@ def run_tests(workspace: str, test_path: str | None = None):
         "--workdir", "/workspace",
         "--user", "runner",
         SANDBOX_IMAGE,
-        "python", "-m", "pytest",
-        "-p", "no:cacheprovider",
-        "--import-mode=prepend",
-        test_path,
-        "-v"
+        "python", *pytest_args
     ]
+    options = {}
+
+    if local:
+        command = [sys.executable, *pytest_args]
+        # Do not hand the app's secrets to the tests.
+        options = {
+            "cwd": workspace,
+            "env": {
+                "PATH": os.environ.get("PATH", ""),
+                "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+                "HOME": "/tmp",
+                "PYTHONDONTWRITEBYTECODE": "1"
+            }
+        }
 
     try:
         result = subprocess.run(
             command,
             capture_output=True,
             text=True,
-            timeout=TIMEOUT_SECONDS
+            timeout=TIMEOUT_SECONDS,
+            **options
         )
 
         return {

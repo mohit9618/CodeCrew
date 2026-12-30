@@ -1,4 +1,4 @@
-
+import os
 import traceback
 
 from uuid import uuid4
@@ -23,6 +23,7 @@ from backend.app.repository.repository_service import (
 )
 
 from backend.app.services.jobs import (
+    active_count,
     describe_run,
     get_job,
     is_running,
@@ -86,6 +87,15 @@ async def create_run(
         validate_github_url(str(data.repo_url))
     except RepositoryError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+    # MAX_ACTIVE_RUNS protects a small server. 0 means no limit.
+    limit = int(os.getenv("MAX_ACTIVE_RUNS", "0"))
+
+    if limit and active_count() >= limit:
+        raise HTTPException(
+            status_code=409,
+            detail="Another run is in progress. Try again in a few minutes."
+        )
 
     run_id = str(uuid4())
 

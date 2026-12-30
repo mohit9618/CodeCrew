@@ -12,6 +12,9 @@ _jobs: dict[str, dict] = {}
 def is_running(run_id: str) -> bool:
     return _jobs.get(run_id, {}).get("running", False)
 
+def active_count() -> int:
+    return sum(job["running"] for job in _jobs.values())
+
 
 def get_job(run_id: str) -> dict | None:
     return _jobs.get(run_id)
