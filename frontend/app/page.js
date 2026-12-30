@@ -71,6 +71,31 @@ function Progress({ run }) {
   );
 }
 
+function Progress({ run }) {
+  const current = run.phase === "awaiting_approval" ? "human_approval" : run.step;
+  // An approved run has completed every step.
+  const index =
+    run.phase === "finished" ? STEPS.length : STEPS.findIndex(([key]) => key === current);
+
+  return (
+    <ol className="steps">
+      {STEPS.map(([key, label], i) => {
+        const state = i < index ? "done" : i === index ? "active" : "";
+
+        return (
+          <li key={key} className={state} aria-current={state === "active" ? "step" : undefined}>
+            <span className="marker" aria-hidden="true">
+              {state === "done" ? "\u2713" : ""}
+            </span>
+            {label}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+
 function Diff({ text }) {
   function kind(line) {
     if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ")) return "file";
@@ -265,7 +290,9 @@ export default function Home() {
 
       {run && (
         <>
-          {(run.phase === "running" || run.phase === "awaiting_approval") && (
+                    {(run.phase === "running" ||
+            run.phase === "awaiting_approval" ||
+            (run.phase === "finished" && run.approval_status === "approve")) && (
             <section className="card">
               <Progress run={run} />
               {run.phase === "running" && (
