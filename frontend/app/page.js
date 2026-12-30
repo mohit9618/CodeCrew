@@ -58,21 +58,6 @@ function outcome(run) {
 
 function Progress({ run }) {
   const current = run.phase === "awaiting_approval" ? "human_approval" : run.step;
-  const index = STEPS.findIndex(([key]) => key === current);
-
-  return (
-    <ol className="steps">
-      {STEPS.map(([key, label], i) => (
-        <li key={key} className={i < index ? "done" : i === index ? "active" : ""}>
-          {label}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function Progress({ run }) {
-  const current = run.phase === "awaiting_approval" ? "human_approval" : run.step;
   // An approved run has completed every step.
   const index =
     run.phase === "finished" ? STEPS.length : STEPS.findIndex(([key]) => key === current);
@@ -94,7 +79,6 @@ function Progress({ run }) {
     </ol>
   );
 }
-
 
 function Diff({ text }) {
   function kind(line) {
@@ -290,7 +274,7 @@ export default function Home() {
 
       {run && (
         <>
-                    {(run.phase === "running" ||
+          {(run.phase === "running" ||
             run.phase === "awaiting_approval" ||
             (run.phase === "finished" && run.approval_status === "approve")) && (
             <section className="card">
