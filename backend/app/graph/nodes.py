@@ -125,8 +125,18 @@ async def tester_node(state: dict) -> dict:
 async def reviewer_node(state: dict) -> dict:
     reviewer = ReviewerAgent()
 
+        # The reviewer must also know what the user asked to change afterwards.
+    request = state["request"]
+    feedback = state.get("revision_feedback", "")
+
+    if feedback:
+        request = (
+            f"LATEST CHANGE FROM THE USER (overrides the original): {feedback}"
+            f"\n\nORIGINAL REQUEST: {request}"
+        )
+
     result = await reviewer.review_implementation(
-        request=state["request"],
+        request=request,
         project_spec=state["project_spec"],
         tasks=state["tasks"],
         implementation_summary=state["implementation_summary"],

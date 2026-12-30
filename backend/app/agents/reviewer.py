@@ -1,44 +1,72 @@
-
-from typing import Literal
-
-from pydantic import BaseModel, Field , AliasChoices
+from pydantic import BaseModel, Field, AliasChoices, field_validator
 from langchain_groq import ChatGroq
 from dotenv import load_dotenv
+from langchain_core.exceptions import OutputParserException
 from backend.app.llm import get_groq_llm
 from backend.app.utils.text import clamp_text
 
 load_dotenv()
 
 
+def _as_text(value) -> str:
+    if value is None:
+        return ""
+
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value)
+
+    return str(value)
+
+
+# The model often uses its own words for these, such as "major".
+SEVERITY_ALIASES = {"blocker": "critical", "major": "high",
+                    "moderate": "medium", "minor": "low"}
+
+
 class ReviewFinding(BaseModel):
-    severity: Literal["critical", "high", "medium", "low"]
-    category: Literal[
-        "correctness",
-        "requirements",
-        "code_quality",
-        "security",
-        "edge_case",
-        "testing",
-        "other"
-    ]
+    severity: str = "medium"
+    category: str = "other"
     file_path: str = ""
-    description: str
-    recommendation: str
+    description: str = ""
+    recommendation: str = ""
+
+    @field_validator("severity", mode="before")
+    @classmethod
+    def known_severity(cls, value):
+        value = str(value).strip().lower()
+        value = SEVERITY_ALIASES.get(value, value)
+        return value if value in ("critical", "high", "medium", "low") else "medium"
+
+    @field_validator("category", "file_path", "description",
+                     "recommendation", mode="before")
+    @classmethod
+    def as_text(cls, value):
+        return _as_text(value)
 
 
 class ReviewerOutput(BaseModel):
-    overall_status: Literal[
-        "approved",
-        "changes_requested",
-        "rejected"
-    ] = Field(
+    overall_status: str = Field(
+        default="changes_requested",
         validation_alias=AliasChoices("overall_status", "decision")
     )
-
-    summary: str
+    summary: str = ""
     requirement_coverage: str = ""
     strengths: list[str] = Field(default_factory=list)
     findings: list[ReviewFinding] = Field(default_factory=list)
+
+    @field_validator("overall_status", "summary",
+                     "requirement_coverage", mode="before")
+    @classmethod
+    def as_text(cls, value):
+        return _as_text(value)
+
+    @field_validator("strengths", mode="before")
+    @classmethod
+    def as_list(cls, value):
+        if not value:
+            return []
+        items = value if isinstance(value, list) else [value]
+        return [_as_text(item) for item in items]
 
 
 class ReviewerAgent:
@@ -179,4 +207,14 @@ STRICT RULES:
 - Return JSON only.
 """
 
-        return await self.structured_llm.ainvoke(prompt)
+        try:
+            return await self.structured_llm.ainvoke(prompt)
+        except OutputParserException as error:
+            # The review is advice. The tests have already run and a person
+            # still decides, so a badly formed reply must not end the run.
+            print(f"Reviewer reply could not be read: {error}")
+            return ReviewerOutput(
+                overall_status="unavailable",
+                summary="The automatic review could not be read. "
+                        "Check the changes yourself before approving."
+            )
