@@ -18,3 +18,8 @@ workspace/
 .idea/
 .vscode/
 .DS_Store
+
+# Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/next-env.d.ts

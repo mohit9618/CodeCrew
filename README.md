@@ -57,11 +57,29 @@ Start the API:
 uvicorn backend.app.main:app --reload
 ```
 
+## Web page
+
+With the API running, open a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Then open http://localhost:3000. It forwards requests to
+`http://127.0.0.1:8000`; set `BACKEND_URL` to use another address. There is no
+login, so run it on your own computer only.
+
 ## API
+
+`POST /runs/` and `resume` return at once and the work continues in the
+background. A run that is still working when the server stops is lost.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/runs/` | Start a run: `{"repo_url": "https://github.com/owner/repo", "request": "..."}` |
+| `GET` | `/runs/{run_id}/status` | Progress and results (used by the web page) |
 | `GET` | `/runs/{run_id}` | Current state and next node |
 | `GET` | `/runs/{run_id}/history` | Checkpoint history |
 | `GET` | `/runs/{run_id}/diff` | The changes as a patch (`git apply`) |

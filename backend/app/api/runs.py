@@ -18,7 +18,16 @@ from backend.app.services.run_service import (
 
 from backend.app.repository.repository_service import (
     clone_repository,
+    validate_github_url,
     RepositoryError
+)
+
+from backend.app.services.jobs import (
+    describe_run,
+    get_job,
+    is_running,
+    set_stage,
+    start_job
 )
 
 from backend.app.agents.repository_analyzer import (
@@ -29,42 +38,30 @@ from backend.app.agents.repository_analyzer import (
 router = APIRouter(prefix="/runs", tags=["Runs"])
 
 
-@router.post("/")
-async def create_run(
-    data: RunRequest,
-    request: Request
-):
-    run_id = str(uuid4())
+async def run_pipeline(workflow, run_id: str, repo_url: str, text: str):
+    """Clone, analyse and run the workflow up to the approval step."""
+    print("\n========== CODECREW RUN STARTED ==========", flush=True)
+    print(f"Run ID: {run_id}", flush=True)
 
-    try:
-        print("\n========== CODECREW RUN STARTED ==========", flush=True)
-        print(f"Run ID: {run_id}", flush=True)
+    print("\n[1] Cloning repository...", flush=True)
+    workspace = await clone_repository(repo_url, run_id)
+    print(f"Workspace: {workspace}", flush=True)
 
-        print("\n[1] Cloning repository...", flush=True)
+    set_stage(run_id, "analyzing")
+    print("\n[2] Running Repository Analyzer...", flush=True)
+    analysis = await RepositoryAnalyzerAgent().analyze_repository(
+        workspace=workspace,
+        request=text
+    )
 
-        workspace = await clone_repository(
-            str(data.repo_url),
-            run_id
-        )
-
-        print(f"Workspace: {workspace}", flush=True)
-
-        print("\n[2] Running Repository Analyzer...", flush=True)
-
-        analyzer = RepositoryAnalyzerAgent()
-
-        analysis = await analyzer.analyze_repository(
-            workspace=workspace,
-            request=data.request
-        )
-
-        print("Repository analysis completed.", flush=True)
-
-        print("\n[3] Initializing workflow state...", flush=True)
-
-        initial_state = {
-            "request": data.request,
-            "repo_url": str(data.repo_url),
+    set_stage(run_id, "intake")
+    print("\n[3] Starting LangGraph workflow...", flush=True)
+    await run_workflow(
+        workflow,
+        run_id,
+        {
+            "request": text,
+            "repo_url": repo_url,
             "workspace": workspace,
             "repo_tree": analysis["repo_tree"],
             "file_contents": analysis["file_contents"],
@@ -75,44 +72,59 @@ async def create_run(
             "max_revisions": 2,
             "status": "running"
         }
+    )
 
-        print("\n[4] Starting LangGraph workflow...", flush=True)
 
-        result = await run_workflow(
+@router.post("", include_in_schema=False)
+@router.post("/")
+async def create_run(
+    data: RunRequest,
+    request: Request
+):
+    """Start a run and return its ID at once."""
+    try:
+        validate_github_url(str(data.repo_url))
+    except RepositoryError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    run_id = str(uuid4())
+
+    start_job(
+        run_id,
+        run_pipeline(
             request.app.state.workflow,
             run_id,
-            initial_state
-        )
+            str(data.repo_url),
+            data.request
+        ),
+        stage="cloning"
+    )
 
-        print("\n========== WORKFLOW COMPLETED ==========", flush=True)
+    return {"run_id": run_id, "status": "running"}
 
-        return {
-            "run_id": run_id,
-            "status": result.get("status"),
-            "result": result
-        }
 
-    except RepositoryError as error:
-        print("\n========== REPOSITORY ERROR ==========", flush=True)
-        print(repr(error), flush=True)
-        traceback.print_exc()
+@router.get("/{run_id}/status")
+async def get_run_summary(
+    run_id: str,
+    request: Request
+):
+    """Progress and results, in the shape the web page uses."""
+    # Read the job first: if it finishes while the state is being read, the
+    # page sees "running" once more instead of a half-finished result.
+    job = get_job(run_id)
+    job = dict(job) if job else None
 
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        )
+    state = await get_workflow_state(
+        request.app.state.workflow,
+        run_id
+    )
 
-    except Exception as error:
-        print("\n========== CODECREW ERROR ==========", flush=True)
-        print("ERROR TYPE:", type(error).__name__, flush=True)
-        print("ERROR:", repr(error), flush=True)
-        traceback.print_exc()
-        print("====================================\n", flush=True)
+    summary = describe_run(run_id, job, state)
 
-        raise HTTPException(
-            status_code=500,
-            detail=f"{type(error).__name__}: {str(error) or 'No error message'}"
-        )
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    return summary
 
 
 @router.get("/{run_id}")
@@ -200,6 +212,7 @@ async def resume_run(
     data: ApprovalRequest,
     request: Request
 ):
+    """Record the human decision and continue in the background."""
     waiting = await is_waiting_for_approval(
         request.app.state.workflow,
         run_id
@@ -208,30 +221,23 @@ async def resume_run(
     if waiting is None:
         raise HTTPException(status_code=404, detail="Run not found")
 
-    if not waiting:
+    # No await between this check and start_job, so two quick clicks cannot
+    # resume the same run twice.
+    if not waiting or is_running(run_id):
         raise HTTPException(
             status_code=409,
             detail="This run is not waiting for approval."
         )
 
-    try:
-        result = await resume_workflow(
+    start_job(
+        run_id,
+        resume_workflow(
             request.app.state.workflow,
             run_id,
             data.decision,
             data.feedback
-        )
+        ),
+        stage="human_approval"
+    )
 
-        return {
-            "run_id": run_id,
-            "status": result.get("status"),
-            "result": result
-        }
-
-    except Exception:
-        traceback.print_exc()
-
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to resume workflow. Check backend logs."
-        )
+    return {"run_id": run_id, "status": "running"}
