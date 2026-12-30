@@ -3,7 +3,7 @@ import re
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.app.llm import get_groq_llm
 
@@ -24,6 +24,17 @@ class DevelopmentTask(BaseModel):
     dependencies: list[str] = Field(default_factory=list)
     acceptance_criteria: list[str] = Field(default_factory=list)
 
+    # The model sometimes sends a list such as ["backend", "testing"].
+    @field_validator("domain", mode="before")
+    @classmethod
+    def one_domain(cls, value):
+        if isinstance(value, list):
+            value = value[0] if value else "other"
+
+        allowed = cls.model_fields["domain"].annotation.__args__
+        value = str(value).strip().lower()
+        return value if value in allowed else "other"
+
 
 class ArchitectureOutput(BaseModel):
     architecture_summary: str = ""
@@ -34,6 +45,23 @@ class ArchitectureOutput(BaseModel):
     execution_batches: list[list[str]] = Field(default_factory=list)
     integration_considerations: list[str] = Field(default_factory=list)
     architectural_risks: list[str] = Field(default_factory=list)
+
+    # The model sometimes sends a list where one string is expected.
+    @field_validator(
+        "architecture_summary", "existing_architecture", mode="before"
+    )
+    @classmethod
+    def one_string(cls, value):
+        if value is None:
+            return ""
+
+        if isinstance(value, list):
+            return ", ".join(str(item) for item in value)
+
+        if isinstance(value, dict):
+            return json.dumps(value)
+
+        return value
 
 
 def normalize_list_field(value):
