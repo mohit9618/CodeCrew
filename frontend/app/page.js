@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Logo from "./Logo";
 
 const STEPS = [
   ["cloning", "Clone repository"],
@@ -229,7 +230,9 @@ export default function Home() {
   return (
     <main>
       <header>
-        <h1>CodeCrew</h1>
+        <h1>
+            <Logo />
+        </h1>
         <p className="muted">A team of AI agents that changes your code and waits for your approval.</p>
       </header>
 
